@@ -1,5 +1,6 @@
-// Afterglow 2.0 — Stage 3.1: map + tap selection + location view (the whole
-// selection panel is the tap target that opens the location view).
+// Afterglow 2.0 — Stage 3.2: map + tap selection + location view (the whole
+// selection panel is the tap target that opens the location view, and tapping
+// the already-selected spot again also opens it).
 //
 // FREEZE RULES (from the iOS 27.2.1 investigation, spec §15 — do not break these):
 //  - NO Leaflet marker layer of any kind, and no per-spot DOM or canvas layer objects.
@@ -28,7 +29,7 @@
   }
 
   var params = new URLSearchParams(location.search);
-  var BUILD = "2.0-stage3.1"; // keep in sync with version.json — shown in the footer
+  var BUILD = "2.0-stage3.2"; // keep in sync with version.json — shown in the footer
   var state = {
     mode: params.get("mode") === "sunrise" ? "sunrise" : "sunset",
     day: 0,
@@ -227,6 +228,10 @@
       if (d < bestD) { bestD = d; best = i; }
     }
     if (best < 0) { hidePanel(); drawSpots(); return; }
+    // Stage 3.2: tapping the already-selected spot again opens its location
+    // view — the same openLocation() path the panel uses. A first tap on an
+    // unselected spot still only selects it, exactly as before.
+    if (best === state.selected) { openLocation(); return; }
     state.selected = best;
     drawSpots(); // paint the ring — one static redraw of the same canvas
     showPanel(best);
@@ -271,7 +276,7 @@
   // ---- footer note: the build string first (so Sean can read which build his
   // phone is showing), then what these scores are, plainly ----
   var note = document.getElementById("note");
-  note.textContent = "Build " + BUILD + " — tap a spot, then tap its panel to open the location view.";
+  note.textContent = "Build " + BUILD + " — tap a spot to select it; tap it again (or tap its panel) to open the location view.";
   if (SCORES.generated) {
     var when = new Date(SCORES.generated).toLocaleString("en-US", { timeZone: "America/New_York" });
     note.textContent += " Scores: the current app's model on live Open-Meteo data, computed " + when + " ET when this build was made (they age like a forecast; live scoring comes in a later stage).";
