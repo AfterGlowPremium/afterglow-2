@@ -35,6 +35,42 @@ body { display: flex; flex-direction: column; height: 100dvh; }
   position: absolute; top: 4px; right: 8px; appearance: none; border: 0; background: transparent;
   color: #9aa3c7; font-size: 22px; line-height: 1; cursor: pointer; padding: 4px;
 }
+#panel-open {
+  display: block; margin-top: 8px; appearance: none; border: 1px solid #ffb347; background: transparent;
+  color: #ffb347; border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 700; cursor: pointer;
+}
+
+/* Location view: a static full-screen page overlay, shown/hidden only. It is not a
+   Leaflet popup and is tied to no marker or layer. */
+#locview {
+  position: fixed; inset: 0; z-index: 2000; background: #0b0e1a; color: #eef;
+  overflow-y: auto; -webkit-overflow-scrolling: touch;
+}
+#locview[hidden] { display: none; }
+#loc-head {
+  position: sticky; top: 0; display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px; background: #11152a; border-bottom: 1px solid #232a4a;
+}
+#loc-back {
+  flex: none; appearance: none; border: 1px solid #2c3560; background: #171c38; color: #c9d1f2;
+  border-radius: 999px; padding: 8px 14px; font-size: 14px; cursor: pointer;
+}
+#loc-title { font-size: 17px; font-weight: 700; }
+#loc-body { padding: 14px 14px 28px; max-width: 560px; margin: 0 auto; }
+.loc-hero { text-align: center; padding: 10px 0 4px; }
+.loc-big .loc-score { font-size: 34px; font-weight: 800; }
+.loc-sub { font-size: 13px; color: #9aa3c7; margin-top: 4px; }
+.loc-h { font-size: 14px; color: #c9d1f2; margin: 20px 0 6px; }
+.loc-days { list-style: none; margin: 0; padding: 0; border: 1px solid #232a4a; border-radius: 10px; overflow: hidden; }
+.loc-days li {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  padding: 9px 12px; background: #11152a; border-top: 1px solid #232a4a; font-size: 14px;
+}
+.loc-days li:first-child { border-top: 0; }
+.loc-days li.on { background: #1d2447; outline: 1px solid #ffb347; outline-offset: -1px; }
+.loc-day { color: #c9d1f2; }
+.loc-score { font-weight: 700; }
+.loc-src { font-size: 11px; color: #79829f; margin-top: 18px; }
 
 #daystrip {
   display: flex; gap: 6px; overflow-x: auto; -webkit-overflow-scrolling: touch;

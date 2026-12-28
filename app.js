@@ -1,4 +1,4 @@
-// Afterglow 2.0 — Stage 2: map + tap selection.
+// Afterglow 2.0 — Stage 3: map + tap selection + location view.
 //
 // FREEZE RULES (from the iOS 27.2.1 investigation, spec §15 — do not break these):
 //  - NO Leaflet marker layer of any kind, and no per-spot DOM or canvas layer objects.
@@ -8,6 +8,9 @@
 //    Never on a timer. Selection never starts a refresh cycle.
 //  - Tap selection is plain coordinate hit-testing against the spot lat/lngs. It updates
 //    the info panel and the ring drawn on the same canvas — no layers, no popups.
+//  - The location view is a static page-level overlay (#locview), filled ONCE from the
+//    baked snapshot when opened and simply shown/hidden. Opening or closing it never
+//    touches the map, the canvas, or the selection — no redraw, no refresh cycle.
 (function () {
   "use strict";
   var SPOTS = window.AG2_SPOTS || [];
@@ -123,6 +126,85 @@
     drawSpots(); // clear the ring — one static redraw of the same canvas
   });
 
+  // ---- location view: a static page-level overlay, filled once from the baked
+  // snapshot when opened. Show/hide only — it never touches the map or canvas,
+  // and closing it returns to the map with selection, ring and panel intact. ----
+  var locview = document.getElementById("locview");
+  var locTitle = document.getElementById("loc-title");
+  var locBody = document.getElementById("loc-body");
+  function scoreSpan(score) {
+    var lab = labelOf(score);
+    var s = document.createElement("span");
+    s.className = "loc-score";
+    s.style.color = lab.c;
+    s.textContent = score == null ? "No score" : score + " · " + lab.t;
+    return s;
+  }
+  function outlookList(i, mode) {
+    var ul = document.createElement("ul");
+    ul.className = "loc-days";
+    (SCORES.dates || []).forEach(function (iso, d) {
+      var li = document.createElement("li");
+      if (mode === state.mode && d === state.day) li.className = "on";
+      var day = document.createElement("span");
+      day.className = "loc-day";
+      day.textContent = ((SCORES.labels || [])[d] || iso) + " · " + iso;
+      li.appendChild(day);
+      li.appendChild(scoreSpan(((SCORES[mode] || [])[d] || [])[i]));
+      ul.appendChild(li);
+    });
+    return ul;
+  }
+  function openLocation() {
+    if (state.selected < 0) return;
+    var i = state.selected;
+    var sp = SPOTS[i];
+    locTitle.textContent = sp.name;
+    locBody.innerHTML = "";
+
+    var hero = document.createElement("div");
+    hero.className = "loc-hero";
+    var heroScore = ((SCORES[state.mode] || [])[state.day] || [])[i];
+    var big = document.createElement("div");
+    big.className = "loc-big";
+    big.appendChild(scoreSpan(heroScore));
+    hero.appendChild(big);
+    var heroSub = document.createElement("div");
+    heroSub.className = "loc-sub";
+    var modeWord = state.mode === "sunrise" ? "Sunrise" : "Sunset";
+    var dayWord = (SCORES.labels || [])[state.day] || "";
+    var isoWord = (SCORES.dates || [])[state.day] || "";
+    heroSub.textContent = modeWord + " · " + dayWord + " · " + isoWord;
+    hero.appendChild(heroSub);
+    var heroMeta = document.createElement("div");
+    heroMeta.className = "loc-sub";
+    heroMeta.textContent = sp.state + " · " + sp.lat.toFixed(4) + ", " + sp.lng.toFixed(4);
+    hero.appendChild(heroMeta);
+    locBody.appendChild(hero);
+
+    // The snapshot's complete per-spot data: a 7-day score outlook for each mode.
+    // Current mode first, then the other.
+    var modes = state.mode === "sunrise" ? ["sunrise", "sunset"] : ["sunset", "sunrise"];
+    modes.forEach(function (mode) {
+      var h = document.createElement("h3");
+      h.className = "loc-h";
+      h.textContent = (mode === "sunrise" ? "Sunrise" : "Sunset") + " — 7-day outlook";
+      locBody.appendChild(h);
+      locBody.appendChild(outlookList(i, mode));
+    });
+
+    if (SCORES.source) {
+      var src = document.createElement("p");
+      src.className = "loc-src";
+      src.textContent = "Scores snapshot: " + SCORES.source + ".";
+      locBody.appendChild(src);
+    }
+    locview.hidden = false;
+  }
+  function closeLocation() { locview.hidden = true; }
+  document.getElementById("panel-open").addEventListener("click", openLocation);
+  document.getElementById("loc-back").addEventListener("click", closeLocation);
+
   var TAP_RADIUS = 24; // CSS pixels
   map.on("click", function (e) {
     var pt = map.latLngToContainerPoint(e.latlng);
@@ -178,7 +260,7 @@
   var note = document.getElementById("note");
   if (SCORES.generated) {
     var when = new Date(SCORES.generated).toLocaleString("en-US", { timeZone: "America/New_York" });
-    note.textContent = "Stage 2 test build — map + tap selection. Scores: the current app's model on live Open-Meteo data, computed " + when + " ET when this build was made (they age like a forecast; live scoring comes in a later stage).";
+    note.textContent = "Stage 3 test build — map + tap selection + location view. Scores: the current app's model on live Open-Meteo data, computed " + when + " ET when this build was made (they age like a forecast; live scoring comes in a later stage).";
   }
 
   applyMode(); // also does the first drawSpots()
