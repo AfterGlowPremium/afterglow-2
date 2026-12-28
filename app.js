@@ -1,12 +1,13 @@
-// Afterglow 2.0 — Stage 1 map shell.
+// Afterglow 2.0 — Stage 2: map + tap selection.
 //
 // FREEZE RULES (from the iOS 27.2.1 investigation, spec §15 — do not break these):
 //  - NO Leaflet marker layer of any kind, and no per-spot DOM or canvas layer objects.
 //  - All 92 spots live on ONE static canvas overlay (#spotlayer), drawn once per view state.
-//  - The spot surface is redrawn ONLY on pan/zoom end (moveend/zoomend/resize) or on a
-//    date/mode change. Never on a timer. Never on selection.
-//  - Tap selection is plain coordinate hit-testing against the spot lat/lngs and touches
-//    only the info panel — it does not redraw, re-style, or refresh the spot surface.
+//  - The spot surface is redrawn ONLY on pan/zoom end (moveend/zoomend/resize), on a
+//    date/mode change, or ONCE on a selection change to paint/clear the highlight ring.
+//    Never on a timer. Selection never starts a refresh cycle.
+//  - Tap selection is plain coordinate hit-testing against the spot lat/lngs. It updates
+//    the info panel and the ring drawn on the same canvas — no layers, no popups.
 (function () {
   "use strict";
   var SPOTS = window.AG2_SPOTS || [];
@@ -70,13 +71,32 @@
       ctx.fillStyle = "#fff";
       ctx.fillText(score == null ? "–" : String(score), p.x, p.y + 0.5);
     }
+    // Highlight ring for the selected spot — drawn on this same canvas, as part of
+    // this redraw. No separate layer, no marker object.
+    if (state.selected >= 0 && SPOTS[state.selected]) {
+      var sp2 = SPOTS[state.selected];
+      var p2 = map.latLngToContainerPoint([sp2.lat, sp2.lng]);
+      if (p2.x >= -20 && p2.y >= -20 && p2.x <= size.x + 20 && p2.y <= size.y + 20) {
+        ctx.beginPath();
+        ctx.arc(p2.x, p2.y, 17.5, 0, Math.PI * 2);
+        ctx.lineWidth = 4.5;
+        ctx.strokeStyle = "rgba(0,0,0,.6)";
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(p2.x, p2.y, 17.5, 0, Math.PI * 2);
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+      }
+    }
   }
   // Hide the spot surface while the map is moving (it is drawn for the settled view),
   // redraw exactly once when movement ends.
   map.on("movestart zoomstart", function () { canvas.style.visibility = "hidden"; });
   map.on("moveend zoomend resize", function () { drawSpots(); canvas.style.visibility = "visible"; });
 
-  // ---- tap: coordinate hit-testing only; updates the panel, never the spot surface ----
+  // ---- tap: coordinate hit-testing only; updates the panel and, with one static
+  // redraw of the same canvas, the highlight ring. No layers, no refresh cycle. ----
   var panel = document.getElementById("panel");
   var panelName = document.getElementById("panel-name");
   var panelSub = document.getElementById("panel-sub");
@@ -98,9 +118,12 @@
     panel.hidden = false;
   }
   function hidePanel() { state.selected = -1; panel.hidden = true; }
-  document.getElementById("panel-close").addEventListener("click", hidePanel);
+  document.getElementById("panel-close").addEventListener("click", function () {
+    hidePanel();
+    drawSpots(); // clear the ring — one static redraw of the same canvas
+  });
 
-  var TAP_RADIUS = 26; // CSS pixels
+  var TAP_RADIUS = 24; // CSS pixels
   map.on("click", function (e) {
     var pt = map.latLngToContainerPoint(e.latlng);
     var best = -1, bestD = TAP_RADIUS;
@@ -109,8 +132,9 @@
       var d = Math.hypot(p.x - pt.x, p.y - pt.y);
       if (d < bestD) { bestD = d; best = i; }
     }
-    if (best < 0) { hidePanel(); return; }
+    if (best < 0) { hidePanel(); drawSpots(); return; }
     state.selected = best;
+    drawSpots(); // paint the ring — one static redraw of the same canvas
     showPanel(best);
   });
 
@@ -154,7 +178,7 @@
   var note = document.getElementById("note");
   if (SCORES.generated) {
     var when = new Date(SCORES.generated).toLocaleString("en-US", { timeZone: "America/New_York" });
-    note.textContent = "Stage 1 test build — map only. Scores: the current app's model on live Open-Meteo data, computed " + when + " ET when this build was made (they age like a forecast; live scoring is stage 2).";
+    note.textContent = "Stage 2 test build — map + tap selection. Scores: the current app's model on live Open-Meteo data, computed " + when + " ET when this build was made (they age like a forecast; live scoring comes in a later stage).";
   }
 
   applyMode(); // also does the first drawSpots()

@@ -19,7 +19,8 @@ body { display: flex; flex-direction: column; height: 100dvh; }
 #mapwrap { position: relative; flex: 1; min-height: 0; }
 #map { position: absolute; inset: 0; background: #0b0e1a; }
 /* The spot surface: ONE canvas over the map. It never takes pointer events and is
-   redrawn only on pan/zoom end or a date/mode change — never on a timer, never on selection. */
+   redrawn only on pan/zoom end, a date/mode change, or once on a selection change
+   (to paint/clear the highlight ring) — never on a timer, never in a cycle. */
 #spotlayer { position: absolute; inset: 0; z-index: 450; pointer-events: none; }
 
 #panel {
