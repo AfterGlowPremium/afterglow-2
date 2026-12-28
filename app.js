@@ -1,4 +1,5 @@
-// Afterglow 2.0 — Stage 3: map + tap selection + location view.
+// Afterglow 2.0 — Stage 3.1: map + tap selection + location view (the whole
+// selection panel is the tap target that opens the location view).
 //
 // FREEZE RULES (from the iOS 27.2.1 investigation, spec §15 — do not break these):
 //  - NO Leaflet marker layer of any kind, and no per-spot DOM or canvas layer objects.
@@ -27,6 +28,7 @@
   }
 
   var params = new URLSearchParams(location.search);
+  var BUILD = "2.0-stage3.1"; // keep in sync with version.json — shown in the footer
   var state = {
     mode: params.get("mode") === "sunrise" ? "sunrise" : "sunset",
     day: 0,
@@ -203,6 +205,16 @@
   }
   function closeLocation() { locview.hidden = true; }
   document.getElementById("panel-open").addEventListener("click", openLocation);
+  // Stage 3.1 fix: the WHOLE panel is the open target. The small "Open location"
+  // button alone was too easy to miss — tapping the panel's name/score area did
+  // nothing, so the view looked like it would not open. Tapping anywhere on the
+  // panel now opens the location view, except the close button, which keeps its
+  // own job of only clearing the selection. (The Open button's own handler above
+  // covers taps on the button itself, so this handler skips it.)
+  panel.addEventListener("click", function (e) {
+    if (e.target.closest("#panel-close") || e.target.closest("#panel-open")) return;
+    openLocation();
+  });
   document.getElementById("loc-back").addEventListener("click", closeLocation);
 
   var TAP_RADIUS = 24; // CSS pixels
@@ -256,11 +268,13 @@
   btnRise.addEventListener("click", function () { state.mode = "sunrise"; applyMode(); });
   btnSet.addEventListener("click", function () { state.mode = "sunset"; applyMode(); });
 
-  // ---- footer note: what these scores are, plainly ----
+  // ---- footer note: the build string first (so Sean can read which build his
+  // phone is showing), then what these scores are, plainly ----
   var note = document.getElementById("note");
+  note.textContent = "Build " + BUILD + " — tap a spot, then tap its panel to open the location view.";
   if (SCORES.generated) {
     var when = new Date(SCORES.generated).toLocaleString("en-US", { timeZone: "America/New_York" });
-    note.textContent = "Stage 3 test build — map + tap selection + location view. Scores: the current app's model on live Open-Meteo data, computed " + when + " ET when this build was made (they age like a forecast; live scoring comes in a later stage).";
+    note.textContent += " Scores: the current app's model on live Open-Meteo data, computed " + when + " ET when this build was made (they age like a forecast; live scoring comes in a later stage).";
   }
 
   applyMode(); // also does the first drawSpots()
