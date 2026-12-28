@@ -23,23 +23,6 @@ body { display: flex; flex-direction: column; height: 100dvh; }
    (to paint/clear the highlight ring) — never on a timer, never in a cycle. */
 #spotlayer { position: absolute; inset: 0; z-index: 450; pointer-events: none; }
 
-#panel {
-  position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 1100;
-  background: rgba(13, 16, 34, .94); border: 1px solid #2c3560; border-radius: 12px;
-  padding: 10px 36px 10px 14px; cursor: pointer;
-}
-#panel-name { font-size: 16px; font-weight: 700; }
-#panel-sub { font-size: 13px; color: #c9d1f2; margin-top: 2px; }
-#panel-sub .score { font-weight: 700; }
-#panel-close {
-  position: absolute; top: 4px; right: 8px; appearance: none; border: 0; background: transparent;
-  color: #9aa3c7; font-size: 22px; line-height: 1; cursor: pointer; padding: 4px;
-}
-#panel-open {
-  display: block; margin-top: 8px; appearance: none; border: 1px solid #ffb347; background: transparent;
-  color: #ffb347; border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 700; cursor: pointer;
-}
-
 /* Location view: a static full-screen page overlay, shown/hidden only. It is not a
    Leaflet popup and is tied to no marker or layer. */
 #locview {

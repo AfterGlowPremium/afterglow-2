@@ -1,7 +1,7 @@
-// Afterglow 2.0 — Stage 4.1: map + one-tap location open + location view with
-// the polished event scene and time slider (stage 4.1, per Sean: a tap on a
-// spot opens its location view directly — no select-first step, no panel
-// button — and the scene rendering is reworked for a rich, atmospheric look).
+// Afterglow 2.0 — Stage 4.2: map + one-tap location open + location view with
+// the polished event scene and time slider (stage 4.2, per Sean: the selection
+// panel is gone entirely — a tap on a spot opens its location view directly,
+// with no intermediate panel and no "Open location" button).
 //
 // FREEZE RULES (from the iOS 27.2.1 investigation, spec §15 — do not break these):
 //  - NO Leaflet marker layer of any kind, and no per-spot DOM or canvas layer objects.
@@ -9,8 +9,9 @@
 //  - The spot surface is redrawn ONLY on pan/zoom end (moveend/zoomend/resize), on a
 //    date/mode change, or ONCE on a selection change to paint/clear the highlight ring.
 //    Never on a timer. Selection never starts a refresh cycle.
-//  - Tap selection is plain coordinate hit-testing against the spot lat/lngs. It updates
-//    the info panel and the ring drawn on the same canvas — no layers, no popups.
+//  - Tap selection is plain coordinate hit-testing against the spot lat/lngs. It sets
+//    the selection (highlight ring drawn on the same canvas) and opens the location
+//    view directly — no layers, no popups, no intermediate panel.
 //  - The location view is a static page-level overlay (#locview), filled ONCE from the
 //    baked snapshot when opened and simply shown/hidden. Opening or closing it never
 //    touches the map, the canvas, or the selection — no redraw, no refresh cycle.
@@ -33,7 +34,7 @@
   }
 
   var params = new URLSearchParams(location.search);
-  var BUILD = "2.0-stage4.1"; // keep in sync with version.json — shown in the footer
+  var BUILD = "2.0-stage4.2"; // keep in sync with version.json — shown in the footer
   var state = {
     mode: params.get("mode") === "sunrise" ? "sunrise" : "sunset",
     day: 0,
@@ -105,37 +106,15 @@
   map.on("movestart zoomstart", function () { canvas.style.visibility = "hidden"; });
   map.on("moveend zoomend resize", function () { drawSpots(); canvas.style.visibility = "visible"; });
 
-  // ---- tap: coordinate hit-testing only; updates the panel and, with one static
-  // redraw of the same canvas, the highlight ring. No layers, no refresh cycle. ----
-  var panel = document.getElementById("panel");
-  var panelName = document.getElementById("panel-name");
-  var panelSub = document.getElementById("panel-sub");
-  function showPanel(i) {
-    var sp = SPOTS[i];
-    var row = (SCORES[state.mode] || [])[state.day] || [];
-    var score = row[i];
-    var lab = labelOf(score);
-    panelName.textContent = sp.name;
-    panelSub.innerHTML = "";
-    var modeWord = state.mode === "sunrise" ? "Sunrise" : "Sunset";
-    var dayWord = (SCORES.labels || [])[state.day] || "";
-    var span = document.createElement("span");
-    span.className = "score";
-    span.style.color = lab.c;
-    span.textContent = score == null ? "No score" : score + " · " + lab.t;
-    panelSub.appendChild(span);
-    panelSub.appendChild(document.createTextNode(" — " + sp.state + " · " + modeWord + " · " + dayWord));
-    panel.hidden = false;
-  }
-  function hidePanel() { state.selected = -1; panel.hidden = true; }
-  document.getElementById("panel-close").addEventListener("click", function () {
-    hidePanel();
-    drawSpots(); // clear the ring — one static redraw of the same canvas
-  });
+  // ---- tap: coordinate hit-testing only. A hit selects the spot (the ring is
+  // painted with one static redraw of the same canvas) and opens the location
+  // view directly. Tapping empty water clears the selection. There is no
+  // selection panel and no intermediate step. No layers, no refresh cycle. ----
+  function clearSelection() { state.selected = -1; }
 
   // ---- location view: a static page-level overlay, filled once from the baked
   // snapshot when opened. Show/hide only — it never touches the map or canvas,
-  // and closing it returns to the map with selection, ring and panel intact. ----
+  // and closing it returns to the map with the selection and ring intact. ----
   var locview = document.getElementById("locview");
   var locTitle = document.getElementById("loc-title");
   var locBody = document.getElementById("loc-body");
@@ -210,17 +189,6 @@
     setupScene(); // stage 4: size + range the slider and render the event scene
   }
   function closeLocation() { locview.hidden = true; }
-  document.getElementById("panel-open").addEventListener("click", openLocation);
-  // Stage 3.1 fix: the WHOLE panel is the open target. The small "Open location"
-  // button alone was too easy to miss — tapping the panel's name/score area did
-  // nothing, so the view looked like it would not open. Tapping anywhere on the
-  // panel now opens the location view, except the close button, which keeps its
-  // own job of only clearing the selection. (The Open button's own handler above
-  // covers taps on the button itself, so this handler skips it.)
-  panel.addEventListener("click", function (e) {
-    if (e.target.closest("#panel-close") || e.target.closest("#panel-open")) return;
-    openLocation();
-  });
   document.getElementById("loc-back").addEventListener("click", closeLocation);
 
   // ==== SOLAR (pure) — no DOM in this block ====
@@ -619,15 +587,14 @@
       var d = Math.hypot(p.x - pt.x, p.y - pt.y);
       if (d < bestD) { bestD = d; best = i; }
     }
-    if (best < 0) { hidePanel(); drawSpots(); return; }
+    if (best < 0) { clearSelection(); drawSpots(); return; }
     state.selected = best;
     drawSpots(); // paint the ring — one static redraw of the same canvas
-    showPanel(best);
-    // Stage 4.1 (Sean's request): one tap does the whole job — the tap selects
-    // the spot AND immediately opens its location view, through the same
-    // openLocation() path. No select-first step, no panel button needed.
-    // Closing the view ("‹ Map") returns here with the spot still selected —
-    // ring and panel exactly as they were.
+    // Stage 4.1/4.2 (Sean's request): one tap does the whole job — the tap
+    // selects the spot AND immediately opens its location view, through the
+    // same openLocation() path. There is no selection panel and no "Open
+    // location" button. Closing the view ("‹ Map") returns here with the
+    // spot still selected — ring exactly as it was.
     openLocation();
   });
 
@@ -645,7 +612,6 @@
       state.day = di;
       dayBtns.forEach(function (x, j) { x.classList.toggle("on", j === di); });
       drawSpots();
-      if (state.selected >= 0) showPanel(state.selected);
     });
     strip.appendChild(b);
     dayBtns.push(b);
@@ -662,7 +628,6 @@
     q.set("mode", state.mode);
     history.replaceState(null, "", location.pathname + "?" + q.toString());
     drawSpots();
-    if (state.selected >= 0) showPanel(state.selected);
   }
   btnRise.addEventListener("click", function () { state.mode = "sunrise"; applyMode(); });
   btnSet.addEventListener("click", function () { state.mode = "sunset"; applyMode(); });
