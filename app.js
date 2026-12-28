@@ -1,6 +1,7 @@
-// Afterglow 2.0 — Stage 4: map + tap selection + location view with the event
-// scene and time slider (the whole selection panel is the tap target that opens
-// the location view, and tapping the already-selected spot again also opens it).
+// Afterglow 2.0 — Stage 4.1: map + one-tap location open + location view with
+// the polished event scene and time slider (stage 4.1, per Sean: a tap on a
+// spot opens its location view directly — no select-first step, no panel
+// button — and the scene rendering is reworked for a rich, atmospheric look).
 //
 // FREEZE RULES (from the iOS 27.2.1 investigation, spec §15 — do not break these):
 //  - NO Leaflet marker layer of any kind, and no per-spot DOM or canvas layer objects.
@@ -32,7 +33,7 @@
   }
 
   var params = new URLSearchParams(location.search);
-  var BUILD = "2.0-stage4"; // keep in sync with version.json — shown in the footer
+  var BUILD = "2.0-stage4.1"; // keep in sync with version.json — shown in the footer
   var state = {
     mode: params.get("mode") === "sunrise" ? "sunrise" : "sunset",
     day: 0,
@@ -378,6 +379,32 @@
   var sceneCtx = null; // { sp, tz, tEvent, azEvent }
   function css(c, a) { return "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + (a == null ? 1 : a) + ")"; }
   function mixc(a, b, f) { return [0, 1, 2].map(function (k) { return Math.round(a[k] + (b[k] - a[k]) * f); }); }
+  // One shoreline/headland silhouette: a smooth ridge from the outer edge
+  // (x0, at full height) tapering down to the horizon at x1, the open-water
+  // channel end. x0 may be greater than x1 (right-hand side, mirrored). The
+  // profile is seeded per spot, so a spot's shoreline is identical every
+  // render — fixed scenery, no motion.
+  function ridge(ctx, seed, x0, x1, hz, maxH, color) {
+    var r = rng(seed);
+    var n = 6, pts = [];
+    for (var i = 0; i <= n; i++) {
+      var f = i / n;
+      var env = Math.pow(1 - f, 1.35);
+      pts.push({ x: x0 + (x1 - x0) * f, y: hz - maxH * env * (0.55 + 0.45 * r()) });
+    }
+    ctx.beginPath();
+    ctx.moveTo(x0, hz + 2);
+    ctx.lineTo(pts[0].x, pts[0].y);
+    for (var j = 1; j < pts.length; j++) {
+      var mx = (pts[j - 1].x + pts[j].x) / 2, my = (pts[j - 1].y + pts[j].y) / 2;
+      ctx.quadraticCurveTo(pts[j - 1].x, pts[j - 1].y, mx, my);
+    }
+    ctx.lineTo(pts[n].x, pts[n].y);
+    ctx.lineTo(x1, hz + 2);
+    ctx.closePath();
+    ctx.fillStyle = css(color);
+    ctx.fill();
+  }
   function renderScene() {
     if (!sceneCtx) return;
     var sp = sceneCtx.sp;
@@ -399,12 +426,21 @@
     var sunY = hz - e * (hz / 15);
     var top = ramp(SKY_TOP, e), hor = ramp(SKY_HOR, e), wat = ramp(WATER_C, e);
     var sunC = ramp(SUN_C, Math.max(e, -1));
-    // sky
+    var glowI = clampN(1 - Math.abs(e + 0.5) / 9, 0, 1);
+
+    // ---- sky: a many-stop gradient — deepened zenith, the ramp's top color,
+    // then long blends toward the horizon color — so the transitions read as
+    // atmosphere instead of two flat bands of color.
     var sky = ctx.createLinearGradient(0, 0, 0, hz);
-    sky.addColorStop(0, css(top));
+    sky.addColorStop(0, css(mixc(top, [3, 4, 12], 0.3)));
+    sky.addColorStop(0.28, css(top));
+    sky.addColorStop(0.55, css(mixc(top, hor, 0.36)));
+    sky.addColorStop(0.78, css(mixc(top, hor, 0.7)));
+    sky.addColorStop(0.92, css(mixc(top, hor, 0.9)));
     sky.addColorStop(1, css(hor));
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, W, hz + 1);
+
     // stars, fading in as the sun drops below −1.5° (fixed per spot — no motion)
     var starA = clampN((-1.5 - e) / 4, 0, 0.9);
     if (starA > 0) {
@@ -417,60 +453,145 @@
       }
       ctx.globalAlpha = 1;
     }
-    // glow around the sun's position — becomes the afterglow once it has set
-    var glowI = clampN(1 - Math.abs(e + 0.5) / 9, 0, 1);
+
+    // wide ambient glow centered on the horizon at the sun's azimuth — this
+    // is what becomes the afterglow once the sun has set
     if (glowI > 0) {
       var gy = Math.min(sunY, hz);
-      var glow = ctx.createRadialGradient(sunX, gy, 0, sunX, gy, W * 0.55);
-      glow.addColorStop(0, css(hor, 0.5 * glowI));
+      var glow = ctx.createRadialGradient(sunX, gy, 0, sunX, gy, W * 0.72);
+      glow.addColorStop(0, css(hor, 0.42 * glowI));
+      glow.addColorStop(0.45, css(hor, 0.18 * glowI));
       glow.addColorStop(1, css(hor, 0));
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, W, hz + 1);
     }
-    // sun disc (the water drawn after this covers whatever has sunk below the line)
+
+    // sun: a soft halo, then a disc with a bright core and a feathered edge
+    // (the water drawn after this covers whatever has sunk below the line)
     if (e > -1.4) {
       var sr = Math.max(7, H * 0.042);
       var discA = clampN((e + 1.4) / 1.4, 0, 1);
-      var halo = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, sr * 2.6);
-      halo.addColorStop(0, css(sunC, 0.55 * discA));
+      var halo = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, sr * 3.2);
+      halo.addColorStop(0, css(sunC, 0.5 * discA));
+      halo.addColorStop(0.5, css(sunC, 0.2 * discA));
       halo.addColorStop(1, css(sunC, 0));
       ctx.fillStyle = halo;
-      ctx.fillRect(sunX - sr * 2.6, sunY - sr * 2.6, sr * 5.2, sr * 5.2);
+      ctx.fillRect(sunX - sr * 3.2, sunY - sr * 3.2, sr * 6.4, sr * 6.4);
+      var disc = ctx.createRadialGradient(sunX, sunY, 0, sunX, sunY, sr * 1.2);
+      disc.addColorStop(0, css(mixc(sunC, [255, 255, 255], 0.85), discA));
+      disc.addColorStop(0.42, css(mixc(sunC, [255, 255, 255], 0.4), discA));
+      disc.addColorStop(0.78, css(sunC, discA));
+      disc.addColorStop(1, css(sunC, 0));
       ctx.beginPath();
-      ctx.arc(sunX, sunY, sr, 0, Math.PI * 2);
-      ctx.fillStyle = css(sunC, discA);
+      ctx.arc(sunX, sunY, sr * 1.2, 0, Math.PI * 2);
+      ctx.fillStyle = disc;
       ctx.fill();
     }
-    // water: mirrors the horizon color at the line, deepening downward
+
+    // distant shorelines/headlands either side of the open-water channel, in
+    // two layers with atmospheric perspective: the far layer lighter and
+    // bluer (hazed toward the sky), the near layer darker and taller.
+    var farC = mixc(mixc(hor, top, 0.35), [10, 12, 26], 0.38);
+    var nearC = mixc(hor, [5, 6, 15], 0.8);
+    ridge(ctx, "farL:" + sp.id, 0, W * 0.4, hz, H * 0.085, farC);
+    ridge(ctx, "farR:" + sp.id, W, W * 0.62, hz, H * 0.075, farC);
+    ridge(ctx, "nearL:" + sp.id, 0, W * 0.27, hz, H * 0.14, nearC);
+    ridge(ctx, "nearR:" + sp.id, W, W * 0.76, hz, H * 0.12, nearC);
+
+    // water: mirrors the horizon color at the line, deepening downward in
+    // several steps rather than one flat ramp
     var wg = ctx.createLinearGradient(0, hz, 0, H);
-    wg.addColorStop(0, css(mixc(hor, wat, 0.45)));
-    wg.addColorStop(0.25, css(wat));
-    wg.addColorStop(1, css(mixc(wat, [5, 6, 14], 0.55)));
+    wg.addColorStop(0, css(mixc(hor, wat, 0.4)));
+    wg.addColorStop(0.14, css(mixc(hor, wat, 0.68)));
+    wg.addColorStop(0.34, css(wat));
+    wg.addColorStop(0.68, css(mixc(wat, [5, 6, 14], 0.3)));
+    wg.addColorStop(1, css(mixc(wat, [5, 6, 14], 0.6)));
     ctx.fillStyle = wg;
     ctx.fillRect(0, hz, W, H - hz);
-    // sun glitter path on the water; streak offsets are a function of the slider
-    // time itself (like the current app's phase = t/420), never of the wall clock
+
     var glitA = clampN((e + 4.5) / 5, 0, 1) * 0.85;
+    // the sun's glow pooling on the water at the horizon — a wide, vertically
+    // squashed radial glow clipped to the water
+    if (glitA > 0 && H > hz + 8) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, hz, W, H - hz);
+      ctx.clip();
+      ctx.translate(sunX, hz);
+      ctx.scale(1, 0.16);
+      var pool = ctx.createRadialGradient(0, 0, 0, 0, 0, W * 0.3);
+      pool.addColorStop(0, css(hor, 0.34 * glitA));
+      pool.addColorStop(1, css(hor, 0));
+      ctx.fillStyle = pool;
+      ctx.fillRect(-W * 0.3, 0, W * 0.6, (H - hz) / 0.16);
+      ctx.restore();
+    }
+
+    // horizon haze: a soft luminous band straddling the line
+    var hazeH = H * 0.05;
+    var haze = ctx.createLinearGradient(0, hz - hazeH, 0, hz + hazeH * 0.5);
+    haze.addColorStop(0, css(hor, 0));
+    haze.addColorStop(0.72, css(hor, 0.16 + 0.14 * glowI));
+    haze.addColorStop(1, css(hor, 0));
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, hz - hazeH, W, hazeH * 1.5);
+
+    // sun glitter path on the water: many fine horizontal strokes with
+    // varying alpha and width, plus a brighter narrow core to the column.
+    // Streak offsets are a function of the slider time itself (like the
+    // current app's phase = t/420), never of the wall clock.
     if (glitA > 0 && H > hz + 8) {
       var rg = rng("glit:" + sp.id + ":" + Math.floor(t / 60));
       ctx.fillStyle = css(sunC, 1);
-      for (var j = 0; j < 46; j++) {
+      for (var j = 0; j < 130; j++) {
         var gy2 = hz + 3 + Math.pow(rg(), 1.6) * (H - hz - 6);
         var spread = 6 + (gy2 - hz) * 0.55;
         var gx = sunX + (rg() * 2 - 1) * spread;
-        var gw = 3 + rg() * (4 + (gy2 - hz) * 0.22);
-        ctx.globalAlpha = glitA * (0.25 + rg() * 0.75) * (1 - (gy2 - hz) / (H - hz) * 0.55);
-        ctx.fillRect(gx - gw / 2, gy2, gw, 1.6);
+        var gw = 2 + rg() * (3 + (gy2 - hz) * 0.24);
+        ctx.globalAlpha = glitA * (0.15 + rg() * 0.8) * (1 - (gy2 - hz) / (H - hz) * 0.55);
+        ctx.fillRect(gx - gw / 2, gy2, gw, 1.4);
+      }
+      for (var m = 0; m < 40; m++) {
+        var cy2 = hz + 3 + Math.pow(rg(), 1.9) * (H - hz - 6);
+        var cx = sunX + (rg() * 2 - 1) * (3 + (cy2 - hz) * 0.2);
+        var cw = 2 + rg() * (3 + (cy2 - hz) * 0.1);
+        ctx.globalAlpha = glitA * (0.35 + rg() * 0.65) * (1 - (cy2 - hz) / (H - hz) * 0.5);
+        ctx.fillRect(cx - cw / 2, cy2, cw, 1.4);
       }
       ctx.globalAlpha = 1;
     }
+
     // bright seam on the horizon line while the sun is near it
-    ctx.fillStyle = css(hor, 0.35 + 0.35 * glowI);
+    ctx.fillStyle = css(hor, 0.3 + 0.3 * glowI);
     ctx.fillRect(0, hz, W, 1);
+
+    // gentle vignette to seat the scene — darker toward the edges and corners
+    var vg = ctx.createRadialGradient(W / 2, H * 0.46, Math.min(W, H) * 0.45, W / 2, H * 0.52, Math.max(W, H) * 0.75);
+    vg.addColorStop(0, "rgba(3,4,10,0)");
+    vg.addColorStop(1, "rgba(3,4,10,0.3)");
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, W, H);
+
+    // dither pass: a whisper of deterministic noise (±3/255) across the whole
+    // frame breaks up the visible color banding that smooth gradients show
+    // on phone screens. Drawn once per render, like everything else here.
+    try {
+      var img = ctx.getImageData(0, 0, pw, ph);
+      var dd = img.data;
+      var ns = 987654321;
+      for (var p = 0; p < dd.length; p += 4) {
+        ns = (ns * 1664525 + 1013904223) >>> 0;
+        var nz = ((ns >>> 9) % 7) - 3;
+        dd[p] += nz; dd[p + 1] += nz; dd[p + 2] += nz;
+      }
+      ctx.putImageData(img, 0, 0);
+    } catch (err) { /* if image data is ever unavailable, the scene still stands */ }
+
     // readout: the scrubbed time in the spot's own timezone + phase + elevation
     sceneTime.textContent = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: sceneCtx.tz, timeZoneName: "short" }).format(new Date(t * 1000));
     scenePhase.textContent = phaseFor(e, state.mode) + " · sun " + (e >= 0 ? "+" : "") + e.toFixed(1) + "°";
   }
+
   function setupScene() {
     var sp = SPOTS[state.selected];
     var iso = (SCORES.dates || [])[state.day];
@@ -499,13 +620,15 @@
       if (d < bestD) { bestD = d; best = i; }
     }
     if (best < 0) { hidePanel(); drawSpots(); return; }
-    // Stage 3.2: tapping the already-selected spot again opens its location
-    // view — the same openLocation() path the panel uses. A first tap on an
-    // unselected spot still only selects it, exactly as before.
-    if (best === state.selected) { openLocation(); return; }
     state.selected = best;
     drawSpots(); // paint the ring — one static redraw of the same canvas
     showPanel(best);
+    // Stage 4.1 (Sean's request): one tap does the whole job — the tap selects
+    // the spot AND immediately opens its location view, through the same
+    // openLocation() path. No select-first step, no panel button needed.
+    // Closing the view ("‹ Map") returns here with the spot still selected —
+    // ring and panel exactly as they were.
+    openLocation();
   });
 
   // ---- date strip: 7 baked days, native horizontal scroll ----
@@ -547,7 +670,7 @@
   // ---- footer note: the build string first (so Sean can read which build his
   // phone is showing), then what these scores are, plainly ----
   var note = document.getElementById("note");
-  note.textContent = "Build " + BUILD + " — tap a spot to select it; tap it again (or tap its panel) to open the location view, with its sunrise/sunset scene and time slider.";
+  note.textContent = "Build " + BUILD + " — tap a spot to open its location view, with its sunrise/sunset scene and time slider.";
   if (SCORES.generated) {
     var when = new Date(SCORES.generated).toLocaleString("en-US", { timeZone: "America/New_York" });
     note.textContent += " Scores: the current app's model on live Open-Meteo data, computed " + when + " ET when this build was made (they age like a forecast; live scoring comes in a later stage).";
