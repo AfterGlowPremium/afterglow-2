@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Afterglow 2.0 — Stage 3.2 location view test</title>
+<title>Afterglow 2.0 — Stage 4 scene + slider test</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header id="topbar">
-  <div class="brand">Afterglow <span class="b2">2.0</span> <span class="stage">Stage 3.2 · build 2.0-stage3.2 · tap a spot to select it, tap it again to open its location view</span></div>
+  <div class="brand">Afterglow <span class="b2">2.0</span> <span class="stage">Stage 4 · build 2.0-stage4 · open a spot for its sunrise/sunset scene and time slider</span></div>
   <div class="mode-toggle" role="group" aria-label="Mode">
     <button id="btn-sunrise" type="button">Sunrise</button>
     <button id="btn-sunset" type="button">Sunset</button>
@@ -32,6 +32,13 @@
     <button id="loc-back" type="button">‹ Map</button>
     <div id="loc-title"></div>
   </header>
+  <div id="scene-wrap">
+    <canvas id="scene" aria-label="Illustrated scene of the sunrise or sunset at this spot"></canvas>
+    <div id="scene-read"><span id="scene-time"></span><span id="scene-phase"></span></div>
+    <input id="scene-slider" type="range" step="60" aria-label="Time of event">
+    <div id="scene-ends"><span id="scene-t0"></span><span id="scene-t1"></span></div>
+    <p id="scene-fine">Illustrated from the sun's computed position for this spot and day — not a photo or a live camera. Clouds and weather are not shown; scores are the snapshot's, and live data comes in a later stage.</p>
+  </div>
   <div id="loc-body"></div>
 </div>
 
